@@ -204,7 +204,7 @@ async function api(req, res, p, q) {
     const text = clean(b.text, 8000);
     if (!text || !/^[0-9a-f-]{36}$/.test(b.book_id || '') || !(await getJ('book', b.book_id))) return send(res, 400, { error: 'bad_request' });
     const id = crypto.randomUUID(), t = nowIso();
-    await setJ('note', id, { id, book_id: b.book_id, text, kind: KINDS.includes(b.kind) ? b.kind : 'nota', page: clean(b.page, 30), source: auth.who === 'agent' ? 'agent' : 'app', created_at: t, updated_at: t });
+    await setJ('note', id, { id, book_id: b.book_id, text, title: clean(b.title, 120), info: clean(b.info, 200), kind: KINDS.includes(b.kind) ? b.kind : 'nota', page: clean(b.page, 30), source: auth.who === 'agent' ? 'agent' : 'app', created_at: t, updated_at: t });
     return send(res, 201, { ok: true, id });
   }
   if ((mm = p.match(/^\/api\/notes\/([0-9a-f-]{36})$/))) {
@@ -213,7 +213,7 @@ async function api(req, res, p, q) {
     if (m === 'PUT') {
       const b = await readBody(req); const text = clean(b.text, 8000);
       if (!text) return send(res, 400, { error: 'bad_request' });
-      Object.assign(n, { text, kind: KINDS.includes(b.kind) ? b.kind : n.kind, page: typeof b.page === 'string' ? clean(b.page, 30) : n.page, updated_at: nowIso() });
+      Object.assign(n, { text, title: typeof b.title === 'string' ? clean(b.title, 120) : (n.title || ''), info: typeof b.info === 'string' ? clean(b.info, 200) : (n.info || ''), kind: KINDS.includes(b.kind) ? b.kind : n.kind, page: typeof b.page === 'string' ? clean(b.page, 30) : n.page, updated_at: nowIso() });
       await setJ('note', n.id, n); return send(res, 200, { ok: true });
     }
     if (m === 'DELETE') { await del('note', n.id); return send(res, 200, { ok: true }); }
