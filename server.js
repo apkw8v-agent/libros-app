@@ -234,7 +234,7 @@ http.createServer(async (req, res) => {
     const rel = p === '/' ? 'index.html' : p.slice(1);
     const file = path.join(PUB, rel);
     if (!file.startsWith(PUB) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('No encontrado'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': rel === 'sw.js' || rel === 'index.html' ? 'no-cache' : 'public, max-age=86400' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': ['.js', '.html', '.css', '.webmanifest'].includes(path.extname(file)) ? 'no-cache' : 'public, max-age=86400' });
     fs.createReadStream(file).pipe(res);
   } catch (e) { if (!res.headersSent) send(res, 500, { error: 'server' }); }
 }).listen(PORT, () => console.log('listo', PORT));
