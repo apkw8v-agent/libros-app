@@ -1,6 +1,7 @@
 'use strict';
 const $app = document.getElementById('app');
-const state = { books: [], notes: [], bookId: null, adding: false, editing: null, addingBook: false };
+const state = { books: [], notes: [], bookId: null, adding: false, editing: null, addingBook: false, mode: (localStorage.getItem('libros-mode') === 'all' ? 'all' : 'list'), open: {} };
+const noteTitle = (n) => n.title || (n.text.length > 60 ? n.text.slice(0, 60).trim() + '…' : n.text);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KIND = { nota: 'Nota', cita: 'Cita', idea: 'Idea' };
 
@@ -68,15 +69,24 @@ function renderBook() {
   const b = state.books.find((x) => x.id === state.bookId);
   if (!b) { state.bookId = null; return renderShelf(); }
   const notes = state.notes.filter((x) => x.book_id === b.id);
-  const list = notes.map((n) => state.editing === n.id ? noteForm(n) : `<div class="note ${n.kind}"><p>${esc(n.text)}</p><div class="meta"><span class="chip">${KIND[n.kind] || 'Nota'}</span>${n.page ? `<span>p. ${esc(n.page)}</span>` : ''}<span>${esc(n.created_at.slice(0, 10))}</span><span class="sp"></span><button data-e="${n.id}">Editar</button><button data-d="${n.id}" style="color:#b3262e">Borrar</button></div></div>`).join('');
+  const noteBody = (n) => `<p>${esc(n.text)}</p><div class="meta"><span class="chip">${KIND[n.kind] || 'Nota'}</span>${n.page ? `<span>p. ${esc(n.page)}</span>` : ''}<span class="sp"></span><button data-e="${n.id}">Editar</button><button data-d="${n.id}" style="color:#b3262e">Borrar</button></div>${n.info ? `<div class="info">${esc(n.info)}</div>` : `<div class="info">${esc(n.created_at.slice(0, 10))}</div>`}`;
+  const list = notes.map((n) => {
+    if (state.editing === n.id) return noteForm(n);
+    if (state.mode === 'all') return `<div class="note ${n.kind}"><h3 class="nt">${esc(noteTitle(n))}</h3>${noteBody(n)}</div>`;
+    const op = !!state.open[n.id];
+    return `<div class="note ${n.kind}"><button class="nh" data-o="${n.id}" aria-expanded="${op}"><span>${esc(noteTitle(n))}</span><span class="car">${op ? '▾' : '▸'}</span></button>${op ? noteBody(n) : ''}</div>`;
+  }).join('');
+  const modes = notes.length ? `<div class="modes" role="group" aria-label="Modo de vista"><button data-m="list" class="${state.mode === 'list' ? 'on' : ''}">Listado</button><button data-m="all" class="${state.mode === 'all' ? 'on' : ''}">Todo el texto</button></div>` : '';
   $app.innerHTML = `<header><button class="icon" id="back" aria-label="Volver">←</button><h1 style="font-size:20px">Mis libros</h1></header><main>
     <div class="head">${coverHtml(b)}<div><h2>${esc(b.title)}</h2><div class="a" style="margin-top:6px">${esc(b.author)}</div><div class="count" style="margin-top:6px">${notes.length} ${notes.length === 1 ? 'anotación' : 'anotaciones'}</div></div></div>
-    <h2 style="font-size:20px;margin-bottom:12px">Anotaciones</h2>
+    <h2 style="font-size:20px;margin-bottom:12px">Anotaciones</h2>${modes}
     ${state.adding ? noteForm() : ''}${list || (state.adding ? '' : '<div class="empty">Sin anotaciones todavía.</div>')}
     <div style="margin-top:28px"><button class="btn danger" id="delb">Borrar libro y sus notas</button></div></main>
     <button class="fab" id="addn" aria-label="Añadir anotación">+</button>`;
   document.getElementById('back').onclick = () => { state.bookId = null; render(); };
   document.getElementById('addn').onclick = () => { state.adding = true; state.editing = null; renderBook(); setTimeout(() => document.getElementById('nt')?.focus(), 0); };
+  $app.querySelectorAll('[data-m]').forEach((el) => el.onclick = () => { state.mode = el.dataset.m; localStorage.setItem('libros-mode', state.mode); renderBook(); });
+  $app.querySelectorAll('[data-o]').forEach((el) => el.onclick = () => { state.open[el.dataset.o] = !state.open[el.dataset.o]; renderBook(); });
   $app.querySelectorAll('[data-e]').forEach((el) => el.onclick = () => { state.editing = el.dataset.e; state.adding = false; renderBook(); });
   $app.querySelectorAll('[data-d]').forEach((el) => el.onclick = async () => { if (!confirm('¿Borrar esta anotación?')) return; await api('DELETE', `/api/notes/${el.dataset.d}`); await load(); renderBook(); });
   document.getElementById('delb').onclick = async () => { if (!confirm('¿Borrar el libro y todas sus anotaciones?')) return; await api('DELETE', `/api/books/${b.id}`); state.bookId = null; await load(); render(); };
@@ -84,13 +94,13 @@ function renderBook() {
   if (cancel) cancel.onclick = () => { state.adding = false; state.editing = null; renderBook(); };
   if (save) save.onclick = async () => {
     const text = document.getElementById('nt').value.trim(); if (!text) return;
-    const body = { text, kind: document.getElementById('nk').value, page: document.getElementById('np').value.trim() };
+    const body = { text, title: document.getElementById('ntt').value.trim(), info: document.getElementById('ni').value.trim(), kind: document.getElementById('nk').value, page: document.getElementById('np').value.trim() };
     if (state.editing) await api('PUT', `/api/notes/${state.editing}`, body); else await api('POST', '/api/notes', { ...body, book_id: b.id });
     state.adding = false; state.editing = null; await load(); renderBook();
   };
 }
 function noteForm(n) {
   const sel = (k) => (n && n.kind === k ? 'selected' : '');
-  return `<div class="sheet"><label for="nt">Anotación</label><textarea id="nt">${esc(n?.text || '')}</textarea><div class="row"><div><label for="nk">Tipo</label><select id="nk">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${sel(k)}>${v}</option>`).join('')}</select></div><div><label for="np">Página</label><input id="np" value="${esc(n?.page || '')}" inputmode="numeric"></div></div><div class="row" style="margin-top:14px"><button class="btn pri" id="nsave">Guardar</button><button class="btn" id="ncancel">Cancelar</button></div></div>`;
+  return `<div class="sheet"><label for="ntt">Título</label><input id="ntt" maxlength="120" value="${esc(n?.title || '')}"><label for="nt">Anotación</label><textarea id="nt">${esc(n?.text || '')}</textarea><div class="row"><div><label for="nk">Tipo</label><select id="nk">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${sel(k)}>${v}</option>`).join('')}</select></div><div><label for="np">Página</label><input id="np" value="${esc(n?.page || '')}" inputmode="numeric"></div></div><label for="ni">Información (fecha de dictado, etc.)</label><input id="ni" maxlength="200" value="${esc(n?.info || '')}"><div class="row" style="margin-top:14px"><button class="btn pri" id="nsave">Guardar</button><button class="btn" id="ncancel">Cancelar</button></div></div>`;
 }
 boot();
